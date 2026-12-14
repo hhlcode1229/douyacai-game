@@ -1,0 +1,467 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#1a1a2e">
+<title>豆芽消消乐</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+  html, body {
+    margin: 0;
+    height: 100%;
+    background: radial-gradient(circle at 50% 20%, #2a2a4a 0%, #1a1a2e 60%, #0f0f1a 100%);
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+    color: #fff;
+    overflow: hidden;
+    touch-action: manipulation;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  #app {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-height: 100vh;
+    min-height: 100dvh;
+    padding: env(safe-area-inset-top) 16px env(safe-area-inset-bottom);
+    gap: 18px;
+  }
+
+  h1 {
+    font-size: 20px;
+    font-weight: 600;
+    letter-spacing: 2px;
+    margin: 0;
+    opacity: 0.9;
+  }
+
+  #hint {
+    font-size: 14px;
+    color: #9aa0b5;
+    min-height: 20px;
+    text-align: center;
+    transition: color 0.2s;
+  }
+  #hint.warn { color: #ff8a80; }
+
+  #board {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    grid-template-rows: repeat(3, 1fr);
+    gap: 10px;
+    width: min(86vw, 360px);
+    aspect-ratio: 1 / 1;
+    padding: 12px;
+    border-radius: 24px;
+    background: rgba(255,255,255,0.04);
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,0.06), 0 20px 60px rgba(0,0,0,0.45);
+  }
+
+  .cell {
+    position: relative;
+    border-radius: 16px;
+    background: rgba(255,255,255,0.05);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    cursor: pointer;
+    transition: transform 0.15s ease, box-shadow 0.15s ease, background 0.2s;
+  }
+  
+  /* 优化的空格样式：像凹槽 */
+  .cell.empty {
+    background: rgba(0, 0, 0, 0.2);
+    box-shadow: inset 0 4px 8px rgba(0,0,0,0.4);
+    border: 1px dashed rgba(255,255,255,0.15);
+    cursor: default;
+  }
+  
+  .cell.selected {
+    box-shadow: 0 0 0 3px #ffb703, 0 0 24px rgba(255,183,3,0.45);
+    transform: scale(1.05);
+  }
+  .cell.shake { animation: shake 0.3s ease; }
+
+  .cell img {
+    width: 84%;
+    height: 84%;
+    border-radius: 50%;
+    object-fit: cover;
+    pointer-events: none;
+    transition: transform 0.15s ease;
+    background: #2a2a4a;
+  }
+
+  /* 等级外圈颜色 */
+  .cell[data-level="0"] { box-shadow: inset 0 0 0 2px rgba(120,200,255,0.35); }
+  .cell[data-level="1"] { box-shadow: inset 0 0 0 2px rgba(120,255,170,0.45); }
+  .cell[data-level="2"] { box-shadow: inset 0 0 0 2px rgba(255,200,120,0.55); }
+  .cell[data-level="3"] { box-shadow: inset 0 0 0 2px rgba(255,120,200,0.65); }
+
+  .cell.selected { box-shadow: 0 0 0 3px #ffb703, 0 0 24px rgba(255,183,3,0.5) !important; }
+
+  /* 合成动画 */
+  .cell.merge-out img { animation: mergeOut 0.28s ease forwards; }
+  .cell.merge-in  img { animation: mergeIn  0.32s ease forwards; }
+  .cell.pop img       { animation: pop 0.3s ease; }
+
+  @keyframes mergeOut {
+    0%   { transform: scale(1); opacity: 1; }
+    100% { transform: scale(0.2); opacity: 0; }
+  }
+  @keyframes mergeIn {
+    0%   { transform: scale(0.6); opacity: 0.3; }
+    100% { transform: scale(1.15); opacity: 1; }
+  }
+  @keyframes pop {
+    0%   { transform: scale(1); }
+    50%  { transform: scale(1.2); }
+    100% { transform: scale(1); }
+  }
+  @keyframes shake {
+    0%,100% { transform: translateX(0); }
+    25%     { transform: translateX(-5px); }
+    75%     { transform: translateX(5px); }
+  }
+
+  #footer {
+    display: flex;
+    justify-content: center; /* 让按钮居中 */
+    margin-top: 10px;
+  }
+
+  button {
+    font: inherit;
+    font-size: 14px;
+    padding: 10px 22px;
+    border-radius: 999px;
+    border: none;
+    background: rgba(255,255,255,0.1);
+    color: #fff;
+    cursor: pointer;
+    transition: background 0.2s, transform 0.1s;
+  }
+  button:active { transform: scale(0.96); }
+  button.primary {
+    background: linear-gradient(135deg, #ffb703, #fb8500);
+    color: #1a1a2e;
+    font-weight: 600;
+  }
+
+  /* 胜利遮罩 */
+  #win {
+    position: fixed;
+    inset: 0;
+    display: none;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 18px;
+    background: rgba(10,10,20,0.92);
+    backdrop-filter: blur(8px);
+    z-index: 10;
+    padding: 24px;
+    text-align: center;
+  }
+  #win.show { display: flex; animation: fadeIn 0.4s ease; }
+  #win img {
+    width: min(60vw, 240px);
+    aspect-ratio: 1;
+    border-radius: 50%;
+    object-fit: cover;
+    box-shadow: 0 0 60px rgba(255,183,3,0.6);
+    animation: pop 0.6s ease;
+  }
+  #win h2 { margin: 0; font-size: 22px; color: #ffb703; }
+  #win p  { margin: 0; color: #fff; font-size: 18px; font-weight: 500;}
+
+  @keyframes fadeIn {
+    from { opacity: 0; }
+    to   { opacity: 1; }
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <h1>豆芽消消乐</h1>
+  <div id="hint">点两张小美女合成下一级</div>
+  <div id="board"></div>
+  <div id="footer">
+    <button id="btn-reset" class="primary">重新开始</button>
+  </div>
+</div>
+
+<!-- 通关弹窗 -->
+<div id="win">
+  <img id="win-img" alt="最终照片">
+  <h2>🎉 恭喜豆芽菜通关</h2>
+  <p>获得通关礼物：婀娜多姿黄浩伦</p>
+  <button id="btn-again" class="primary">再玩一次</button>
+</div>
+
+<script>
+/* ============================================================
+   1. 配置：四张人物照片的等级链
+   ============================================================ */
+const PHOTOS = [
+  { level: 0, img: 'images/p0.jpg' },
+  { level: 1, img: 'images/p1.jpg' },
+  { level: 2, img: 'images/p2.jpg' },
+  { level: 3, img: 'images/p3.jpg' },
+];
+const MAX_LEVEL = PHOTOS.length - 1;
+const CELL_COUNT = 9;
+const INITIAL_COUNT = 8;       // 8 张 L0 + 1 空格，才能保证最后合成 1 张
+const INITIAL_LEVEL = 0;
+
+/* ============================================================
+   2. 状态
+   ============================================================ */
+let board = [];                // 长度 9，元素为 { level, img } 或 null
+let selectedIndex = null;      // 当前选中的格子下标
+let locked = false;            // 动画期间锁输入
+
+const boardEl = document.getElementById('board');
+const hintEl  = document.getElementById('hint');
+const winEl   = document.getElementById('win');
+const winImgEl = document.getElementById('win-img');
+
+/* ============================================================
+   3. 工具：洗牌、音效
+   ============================================================ */
+function shuffle(arr) {
+  const a = arr.slice();
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+// 用 Web Audio 生成简单音效，避免外部音频文件
+let audioCtx = null;
+function playTone(freq, duration = 0.08, type = 'sine', volume = 0.15) {
+  try {
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = type;
+    osc.frequency.value = freq;
+    gain.gain.setValueAtTime(volume, audioCtx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    osc.start();
+    osc.stop(audioCtx.currentTime + duration);
+  } catch (e) { /* 静默失败 */ }
+}
+function sfxSelect() { playTone(660, 0.05, 'sine', 0.08); }
+function sfxMerge()  { playTone(880, 0.12, 'triangle', 0.12); setTimeout(() => playTone(1320, 0.12, 'triangle', 0.1), 80); }
+function sfxError()  { playTone(180, 0.12, 'sawtooth', 0.08); }
+function sfxWin()    {
+  [523, 659, 784, 1046].forEach((f, i) => setTimeout(() => playTone(f, 0.18, 'sine', 0.12), i * 120));
+}
+
+/* ============================================================
+   4. 初始化棋盘
+   ============================================================ */
+function initBoard() {
+  board = Array(CELL_COUNT).fill(null);
+  // 随机选 8 个位置放 L0
+  const positions = shuffle([...Array(CELL_COUNT).keys()]).slice(0, INITIAL_COUNT);
+  positions.forEach(i => {
+    board[i] = { ...PHOTOS[INITIAL_LEVEL] };
+  });
+  selectedIndex = null;
+  locked = false;
+  winEl.classList.remove('show');
+  setHint('点击两张小美女，合成下一级');
+  render();
+}
+
+/* ============================================================
+   5. 渲染
+   ============================================================ */
+function render() {
+  boardEl.innerHTML = '';
+  board.forEach((tile, i) => {
+    const cell = document.createElement('div');
+    cell.className = 'cell' + (tile ? '' : ' empty');
+    cell.dataset.index = i;
+    if (tile) {
+      cell.dataset.level = tile.level;
+      if (selectedIndex === i) cell.classList.add('selected');
+      const img = document.createElement('img');
+      img.src = tile.img;
+      img.alt = '人物等级 ' + tile.level;
+      img.draggable = false;
+      img.onerror = () => {
+        // 图片加载失败时显示占位文字
+        img.style.display = 'none';
+        cell.textContent = 'L' + tile.level;
+        cell.style.fontSize = '28px';
+        cell.style.color = '#9aa0b5';
+      };
+      cell.appendChild(img);
+      cell.addEventListener('click', () => onClick(i));
+    }
+    boardEl.appendChild(cell);
+  });
+}
+
+function getCellEl(i) {
+  return boardEl.querySelector(`.cell[data-index="${i}"]`);
+}
+
+function setHint(text, warn = false) {
+  hintEl.textContent = text;
+  hintEl.classList.toggle('warn', warn);
+}
+
+/* ============================================================
+   6. 点击与合成逻辑
+   ============================================================ */
+function onClick(i) {
+  if (locked) return;
+  const tile = board[i];
+  if (!tile) return;
+
+  // 第一次选择
+  if (selectedIndex === null) {
+    selectedIndex = i;
+    sfxSelect();
+    render();
+    return;
+  }
+
+  // 点同一个：取消选择
+  if (selectedIndex === i) {
+    selectedIndex = null;
+    render();
+    return;
+  }
+
+  const from = selectedIndex;
+  const to = i;
+  const a = board[from];
+  const b = board[to];
+
+  // 不同等级或已是最高级：切换选中并抖动提示
+  if (a.level !== b.level || a.level >= MAX_LEVEL) {
+    sfxError();
+    const cell = getCellEl(to);
+    if (cell) {
+      cell.classList.add('shake');
+      setTimeout(() => cell.classList.remove('shake'), 320);
+    }
+    selectedIndex = to;
+    render();
+    setHint(a.level >= MAX_LEVEL ? '已经是最高级，不能继续合成' : '只能合成相同等级的照片', true);
+    return;
+  }
+
+  // 相同等级：执行合成
+  merge(from, to);
+}
+
+/* ============================================================
+   7. 合成动画与数据更新
+   ============================================================ */
+function merge(from, to) {
+  locked = true;
+  selectedIndex = null;
+  setHint('合成中…');
+  sfxMerge();
+
+  const fromEl = getCellEl(from);
+  const toEl   = getCellEl(to);
+  if (fromEl) fromEl.classList.add('merge-out');
+  if (toEl)   toEl.classList.add('merge-in');
+
+  const nextLevel = board[from].level + 1;
+  const nextPhoto = PHOTOS[nextLevel];
+
+  setTimeout(() => {
+    // 更新数据：目标格升级，源格清空
+    board[to] = { ...nextPhoto };
+    board[from] = null;
+
+    render();
+    // 给目标格加一个弹跳
+    const newToEl = getCellEl(to);
+    if (newToEl) {
+      newToEl.classList.add('pop');
+      setTimeout(() => newToEl.classList.remove('pop'), 320);
+    }
+
+    locked = false;
+    checkState();
+  }, 300);
+}
+
+/* ============================================================
+   8. 胜利与死局检测
+   ============================================================ */
+function checkState() {
+  const tiles = board.filter(Boolean);
+
+  // 胜利：只剩一张最高级
+  if (tiles.length === 1 && tiles[0].level === MAX_LEVEL) {
+    setHint('🎉 通关啦！');
+    sfxWin();
+    winImgEl.src = tiles[0].img;
+    setTimeout(() => winEl.classList.add('show'), 350);
+    return;
+  }
+
+  // 死局：没有空格，且没有任何两个同等级可合成
+  const hasEmpty = board.some(t => t === null);
+  const countByLevel = {};
+  tiles.forEach(t => { countByLevel[t.level] = (countByLevel[t.level] || 0) + 1; });
+  const canMerge = Object.entries(countByLevel).some(
+    ([lv, count]) => Number(lv) < MAX_LEVEL && count >= 2
+  );
+
+  if (!hasEmpty && !canMerge && tiles.length > 1) {
+    setHint('没有可合成的照片了，点“重新开始”再来一局', true);
+    return;
+  }
+
+  // 正常状态提示
+  if (tiles.length === 1 && tiles[0].level !== MAX_LEVEL) {
+    setHint('只剩一张了，但还没到最高级，重新开始吧', true);
+    return;
+  }
+  setHint('点两张相同人物照片，合成下一级');
+}
+
+/* ============================================================
+   9. 按钮事件
+   ============================================================ */
+document.getElementById('btn-reset').addEventListener('click', () => {
+  initBoard();
+});
+
+document.getElementById('btn-again').addEventListener('click', () => {
+  winEl.classList.remove('show');
+  initBoard();
+});
+
+// 移除了分享按钮的逻辑
+
+/* ============================================================
+   10. 启动
+   ============================================================ */
+// 预加载图片，减少合成时闪白
+PHOTOS.forEach(p => { const img = new Image(); img.src = p.img; });
+
+initBoard();
+</script>
+</body>
+</html>
